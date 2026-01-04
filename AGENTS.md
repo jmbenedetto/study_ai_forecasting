@@ -4,11 +4,12 @@ This file provides guidelines for agentic coding assistants working on this repo
 
 ## Project Overview
 
-AI forecasting project using LightGBM for time series predictions. The project provides:
-- Time series feature engineering (lags, rolling windows, EMA, etc.)
-- LightGBM model training with validation and early stopping
-- Batch prediction with recursive forecasting
+Wholesaler product demand forecasting using LightGBM for monthly time series predictions. The project provides:
+- Monthly time series feature engineering (lags, rolling windows, EMA, inventory features)
+- LightGBM global model training with validation and early stopping
+- Batch prediction for 12-month horizons
 - Model evaluation with multiple metrics (MAE, RMSE, MAPE, SMAPE, MASE, WMAPE)
+- Inventory-aware forecasting with fire event handling
 
 ## Build and Run Commands
 

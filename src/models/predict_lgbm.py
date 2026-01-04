@@ -6,6 +6,7 @@ from typing import Optional
 import pickle
 from tqdm import tqdm
 import warnings
+from dateutil.relativedelta import relativedelta
 
 warnings.filterwarnings("ignore")
 
@@ -14,9 +15,7 @@ from ..data.feature_engineering import (
     add_lag_features,
     add_rolling_features,
     add_ema_features,
-    add_days_since_last_sale,
-    add_promotion_features,
-    add_holiday_features,
+    add_months_since_last_order,
 )
 from ..utils.config import (
     LAG_FEATURES,
@@ -29,31 +28,18 @@ from ..utils.config import (
 def prepare_prediction_features(
     df: pd.DataFrame,
     model: lgb.LGBMRegressor,
-    promotions: Optional[pd.DataFrame] = None,
-    holidays: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
     df = df.copy()
     df = add_temporal_features(df)
 
-    lag_features = [col for col in model.feature_name() if "lag" in col]
-    rolling_features = [col for col in model.feature_name() if "rolling" in col]
-    ema_features = [col for col in model.feature_name() if "ema" in col]
-    promo_features = [col for col in model.feature_name() if "promotion" in col]
-    holiday_features = [col for col in model.feature_name() if "holiday" in col]
-
-    if promo_features:
-        df = add_promotion_features(df, promotions)
-
-    if holiday_features:
-        df = add_holiday_features(df, holidays)
-
+    # The model already has the feature names, we'll use them for prediction
     return df
 
 
 def generate_future_dates(
     start_date: pd.Timestamp, horizon: int = HORIZON
 ) -> pd.DatetimeIndex:
-    return pd.date_range(start=start_date, periods=horizon, freq="D")
+    return pd.date_range(start=start_date, periods=horizon, freq="M")
 
 
 def predict_series(
@@ -61,125 +47,79 @@ def predict_series(
     series_id: str,
     historical_data: pd.DataFrame,
     horizon: int = HORIZON,
-    promotions: Optional[pd.DataFrame] = None,
-    holidays: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
+    """
+    Predict future months for a single product series.
+    For monthly forecasting, we generate all features at once rather than recursively.
+    """
     series_history = historical_data[historical_data["series_id"] == series_id].copy()
     series_history = series_history.sort_values("date")
 
     last_date = series_history["date"].max()
-    future_dates = generate_future_dates(last_date + pd.Timedelta(days=1), horizon)
+    future_dates = generate_future_dates(last_date + relativedelta(months=1), horizon)
 
+    # Create future data structure
+    future_data = []
+    for future_date in future_dates:
+        row = {"series_id": series_id, "date": future_date, "sales": np.nan}
+
+        # Copy hierarchy columns if they exist
+        for col in ["L1", "L2", "L3", "initial_inventory", "final_inventory"]:
+            if col in series_history.columns:
+                last_value = series_history[col].iloc[-1]
+                row[col] = last_value
+
+        future_data.append(row)
+
+    future_df = pd.DataFrame(future_data)
+    combined_data = pd.concat([series_history, future_df], ignore_index=True)
+    combined_data = combined_data.sort_values(["date"])
+
+    # Apply feature engineering to combined data
+    # For prediction, we need to handle NaN sales values in future months
+    from ..data.feature_engineering import prepare_features
+
+    # Temporarily fill NaN sales with 0 for feature engineering
+    combined_data_for_features = combined_data.copy()
+    combined_data_for_features["sales"] = combined_data_for_features["sales"].fillna(0)
+    combined_data_for_features = prepare_features(
+        combined_data_for_features, segment=False
+    )
+
+    # Restore NaN for sales in future periods
+    combined_data_for_features.loc[combined_data["sales"].isna(), "sales"] = np.nan
+    combined_data = combined_data_for_features
+
+    # Extract future rows for prediction
+    future_predictions = combined_data[combined_data["date"].isin(future_dates)].copy()
+
+    # Use the same feature columns as used during training
     feature_cols = model.feature_name()
-    predictions = []
+    # Filter to only columns that exist in our data
+    feature_cols = [col for col in feature_cols if col in future_predictions.columns]
 
-    current_data = series_history.copy()
+    X_pred = future_predictions[feature_cols].copy()
 
-    for future_date in tqdm(future_dates, desc=f"Predicting {series_id}"):
-        pred_row = pd.DataFrame(
-            {"series_id": [series_id], "date": [future_date], "sales": [np.nan]}
-        )
+    # Handle categorical features
+    categorical_cols = X_pred.select_dtypes(include=["object", "category"]).columns
+    for col in categorical_cols:
+        X_pred[col] = X_pred[col].astype("category")
 
-        combined = pd.concat([current_data, pred_row], ignore_index=True)
+    # Make predictions
+    predictions = model.predict(X_pred)
 
-        lag_values = {}
-        for lag in LAG_FEATURES:
-            lag_date = future_date - pd.Timedelta(days=lag)
-            lag_value = combined[combined["date"] == lag_date]["sales"]
-            if len(lag_value) > 0:
-                lag_values[f"sales_lag_{lag}"] = lag_value.iloc[0]
-            else:
-                lag_values[f"sales_lag_{lag}"] = 0
-
-        combined = combined.sort_values(["series_id", "date"])
-        for col in lag_values:
-            combined.loc[combined["date"] == future_date, col] = lag_values[col]
-
-        for window in ROLLING_WINDOWS:
-            window_end = future_date - pd.Timedelta(days=1)
-            window_start = window_end - pd.Timedelta(days=window - 1)
-            window_data = combined[
-                (combined["date"] >= window_start)
-                & (combined["date"] <= window_end)
-                & (combined["series_id"] == series_id)
-            ]["sales"]
-
-            if len(window_data) > 0:
-                combined.loc[
-                    combined["date"] == future_date, f"sales_rolling_mean_{window}"
-                ] = window_data.mean()
-                combined.loc[
-                    combined["date"] == future_date, f"sales_rolling_std_{window}"
-                ] = window_data.std()
-                combined.loc[
-                    combined["date"] == future_date, f"sales_rolling_min_{window}"
-                ] = window_data.min()
-                combined.loc[
-                    combined["date"] == future_date, f"sales_rolling_max_{window}"
-                ] = window_data.max()
-
-        for window in EMA_WINDOWS:
-            ema = (
-                combined[combined["series_id"] == series_id]["sales"]
-                .ewm(span=window, adjust=False)
-                .mean()
-            )
-            if len(ema) > 0:
-                combined.loc[combined["date"] == future_date, f"sales_ema_{window}"] = (
-                    ema.iloc[-1]
-                )
-
-        combined.loc[combined["date"] == future_date, "days_since_last_sale"] = (
-            combined[combined["series_id"] == series_id]["sales"]
-            .iloc[-(ROLLING_WINDOWS[0] + 1) : -1]
-            .apply(lambda x: 0 if x > 0 else None)
-            .ffill()
-            .iloc[-1]
-            if len(combined[combined["series_id"] == series_id]) > 1
-            else 0
-        )
-
-        if f"sales_growth_{ROLLING_WINDOWS[0]}" in feature_cols:
-            for window in ROLLING_WINDOWS:
-                lag_date = future_date - pd.Timedelta(days=window)
-                lag_value = combined[combined["date"] == lag_date]["sales"]
-                current_value = combined[
-                    combined["date"] == future_date - pd.Timedelta(days=1)
-                ]["sales"]
-                if len(lag_value) > 0 and len(current_value) > 0:
-                    combined.loc[
-                        combined["date"] == future_date, f"sales_growth_{window}"
-                    ] = (current_value.iloc[0] - lag_value.iloc[0]) / (
-                        lag_value.iloc[0] + 1e-8
-                    )
-
-        row_features = prepare_prediction_features(
-            combined[combined["date"] == future_date],
-            model,
-            promotions,
-            holidays,
-        )
-
-        X_pred = row_features[feature_cols].copy()
-        for col in X_pred.columns:
-            if X_pred[col].dtype == "object":
-                X_pred[col] = X_pred[col].astype("category")
-
-        prediction = model.predict(X_pred)[0]
-        predictions.append(
+    # Create results dataframe
+    results = []
+    for i, future_date in enumerate(future_dates):
+        results.append(
             {
                 "series_id": series_id,
                 "date": future_date,
-                "prediction": max(0, prediction),
+                "prediction": max(0, predictions[i]),
             }
         )
 
-        row_features.loc[row_features["date"] == future_date, "sales"] = max(
-            0, prediction
-        )
-        current_data = pd.concat([current_data, row_features], ignore_index=True)
-
-    return pd.DataFrame(predictions)
+    return pd.DataFrame(results)
 
 
 def predict_batch(
@@ -187,8 +127,6 @@ def predict_batch(
     historical_data: pd.DataFrame,
     series_ids: list[str],
     horizon: int = HORIZON,
-    promotions: Optional[pd.DataFrame] = None,
-    holidays: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
     all_predictions = []
 
@@ -198,8 +136,6 @@ def predict_batch(
             series_id,
             historical_data,
             horizon,
-            promotions,
-            holidays,
         )
         all_predictions.append(pred_df)
 

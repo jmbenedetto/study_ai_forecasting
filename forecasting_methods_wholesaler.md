@@ -1,31 +1,31 @@
-# Métodos Matemáticos para Previsão de Demanda - Home Center
+# Forecasting Methods for Wholesaler Product Demand
 
-## Contexto do Negócio
+## Business Context
 
-### Desafio Principal
-- **405.000 séries temporais** (45.000 produtos × 9 lojas)
-- **80.000 produtos distintos** na empresa
-- **Previsão para 90 dias** à frente
-- **Processamento em batch** (lotes)
+### Main Challenge
+- **100 product series** at company level
+- **36 months of historical data** (monthly granularity)
+- **Forecast 12 months** ahead
+- **Batch processing** for all products
 
-### Características da Demanda
-- **Low-volume forecasting**: Maioria dos produtos com 0-1 vendas/mês
-- **Hierarquia de produtos**: 3 níveis (ex: categoria > subcategoria > família)
-- **Categorias distintas**: Projeto (piso, tinta) vs consumo (eletrodomésticos, ferramentas)
-- **Foco**: Produtos de alto e médio giro, alta volatilidade
+### Demand Characteristics
+- **Wholesale volumes**: Higher quantities per transaction
+- **Product hierarchy**: 3 levels (L1/L2/L3 categories)
+- **Inventory-driven**: Stock levels affect ordering patterns
+- **Seasonal patterns**: Monthly seasonality in consumer products
+- **Fire event**: March 2024 inventory destruction
 
-### Features Disponíveis
-- Histórico de vendas por produto-loja-dia
-- Calendário de promoções temáticas (ex: "Pinta o sete" - tintas)
-- Dados climáticos (temperatura, precipitação)
-- Feriados e eventos
-- Preços
-- Estoque atual
+### Available Features
+- Monthly sales and inventory data (client-aggregated to company level)
+- 3-level product hierarchy (L1/L2/L3)
+- Inventory metrics (turnover, stockouts, reorder points)
+- Monthly temporal features (season, quarter, year)
+- No promotions or weather data (B2B wholesale context)
 
-### Objetivos
-- **Prioridade**: Previsibilidade > interpretabilidade
-- Foco em promoções e eventos como drivers principais
-- Forecasting hierárquico (produto→loja→empresa)
+### Objectives
+- **Priority**: Accuracy > Interpretability
+- Focus on inventory and seasonal patterns
+- Company-level forecasting (no individual client predictions)
 
 ---
 

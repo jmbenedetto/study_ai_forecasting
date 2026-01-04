@@ -3,10 +3,12 @@
 ## Data Structure Understanding
 
 Your forecasting system generates:
-- **Historical sales data**: `series_id`, `date`, `sales` columns
-- **Predictions**: `series_id`, `date`, `prediction` columns (90-day horizon)
-- **Features**: Lags (7,14,21,28,56 days), rolling windows, EMA, temporal features
-- **Metrics**: MAE, RMSE, MAPE, SMAPE, MASE, WMAPE
+- **Historical sales data**: `series_id`, `date`, `sales` columns (monthly)
+- **Predictions**: `series_id`, `date`, `prediction` columns (12-month horizon)
+- **Inventory data**: `initial_inventory`, `final_inventory`, `inventory_turnover`
+- **Features**: Lags (1,2,3,6,12 months), rolling windows, EMA, temporal features, inventory metrics
+- **Product hierarchy**: L1/L2/L3 categorization
+- **Metrics**: MAE, RMSE, MAPE, SMAPE, MASE, WMAPE (monthly seasonality)
 
 ---
 

@@ -25,7 +25,7 @@ from src.utils.config import (
 from src.evaluation.metrics import evaluate_predictions
 
 st.set_page_config(
-    page_title="Sales Forecasting Dashboard",
+    page_title="Product Demand Forecasting Dashboard",
     page_icon="📊",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -53,7 +53,7 @@ def load_app_data():
 
 
 def overview_page(data):
-    st.title("📊 Sales Forecasting Dashboard - Overview")
+    st.title("📊 Product Demand Forecasting Dashboard - Overview")
 
     predictions = data["predictions"]
     model = data["model"]
@@ -96,7 +96,7 @@ def overview_page(data):
 
 
 def series_explorer_page(data):
-    st.title("🔍 Series Explorer")
+    st.title("🔍 Product Explorer")
 
     predictions = data["predictions"]
     historical_sales = data.get("historical_sales")
@@ -130,7 +130,7 @@ def series_explorer_page(data):
 
 
 def comparison_page(data):
-    st.title("📈 Multiple Series Comparison")
+    st.title("📈 Multiple Product Comparison")
 
     predictions = data["predictions"]
 
@@ -176,7 +176,7 @@ def comparison_page(data):
 
 
 def forecast_analysis_page(data):
-    st.title("🔮 Forecast Horizon Analysis")
+    st.title("🔮 Demand Forecast Analysis")
 
     predictions = data["predictions"]
     historical_sales = data.get("historical_sales")
@@ -244,7 +244,7 @@ def forecast_analysis_page(data):
 
 
 def metrics_page(data):
-    st.title("📋 Performance Metrics")
+    st.title("📋 Model Performance Metrics")
 
     model = data["model"]
     historical_data = data["historical_data"]

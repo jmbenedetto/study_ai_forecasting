@@ -34,8 +34,10 @@ def main():
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
     print("Creating sample data...")
-    sales_data = create_sample_data(n_series=100, n_days=365)
-    print(f"Created {len(sales_data)} records")
+    sales_data = create_sample_data(n_products=100, n_months=36)
+    print(
+        f"Created {len(sales_data)} records for {sales_data['series_id'].nunique()} products"
+    )
 
     print("\nPreparing features...")
     features_df = prepare_features(

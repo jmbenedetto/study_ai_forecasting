@@ -1,7 +1,7 @@
 # Plano de Implementação: LightGBM Global para Previsão de Demanda
 
 ## Visão Geral
-Implementar modelo de Gradient Boosting global para prever demanda de 405.000 séries temporais (produto × loja) com horizonte de 90 dias.
+Implementar modelo de Gradient Boosting global para prever demanda de 100 produtos no nível empresa com horizonte de 12 meses.
 
 ## Estrutura de Diretórios
 ```

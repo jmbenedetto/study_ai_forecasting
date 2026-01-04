@@ -8,17 +8,10 @@ warnings.filterwarnings("ignore")
 
 def add_temporal_features(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
-    df["day_of_week"] = df["date"].dt.dayofweek
-    df["day_of_month"] = df["date"].dt.day
-    df["day_of_year"] = df["date"].dt.dayofyear
-    df["week_of_year"] = df["date"].dt.isocalendar().week.astype(int)
     df["month"] = df["date"].dt.month
     df["quarter"] = df["date"].dt.quarter
     df["year"] = df["date"].dt.year
-    df["is_weekend"] = df["day_of_week"].isin([5, 6]).astype(int)
-    df["is_month_start"] = df["date"].dt.is_month_start.astype(int)
-    df["is_month_end"] = df["date"].dt.is_month_end.astype(int)
-    df["season"] = df["month"] % 12 // 3 + 1
+    df["season"] = df["month"] % 12 // 3 + 1  # 1=Winter, 2=Spring, 3=Summer, 4=Fall
     return df
 
 
@@ -84,72 +77,54 @@ def add_ema_features(
     return df
 
 
-def add_days_since_last_sale(
+def add_months_since_last_order(
     df: pd.DataFrame, group_col: str = "series_id"
 ) -> pd.DataFrame:
     df = df.copy()
     df = df.sort_values([group_col, "date"])
 
-    df["sold_today"] = (df["sales"] > 0).astype(int)
-    df["days_since_last_sale"] = (
-        df.groupby(group_col)["sold_today"]
+    df["ordered_this_month"] = (df["sales"] > 0).astype(int)
+    df["months_since_last_order"] = (
+        df.groupby(group_col)["ordered_this_month"]
         .apply(lambda x: x.cumsum().where(x == 0).ffill() + 1)
         .fillna(0)
         .values
     )
-    df = df.drop(columns=["sold_today"])
+    df = df.drop(columns=["ordered_this_month"])
 
     return df
 
 
-def add_promotion_features(
-    df: pd.DataFrame, promotions: Optional[pd.DataFrame] = None
-) -> pd.DataFrame:
+def add_inventory_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Add inventory-related features for wholesaler forecasting"""
     df = df.copy()
-    df["promotion_active"] = 0
-    df["days_since_promotion"] = -1
-    df["days_until_promotion"] = -1
 
-    if promotions is not None:
-        df = df.merge(
-            promotions[["date", "series_id", "promo_type"]].rename(
-                columns={"promo_type": "promotion_active"}
-            ),
-            on=["date", "series_id"],
-            how="left",
-        )
-        df["promotion_active"] = df["promotion_active"].fillna(0)
+    # Calculate inventory metrics (assuming inventory columns exist)
+    if "initial_inventory" in df.columns:
+        df["inventory_turnover"] = df["sales"] / (df["initial_inventory"] + 1e-8)
+        df["stockout_flag"] = (df["initial_inventory"] == 0).astype(int)
+        df["low_stock_flag"] = (df["initial_inventory"] < df["sales"] * 0.1).astype(int)
+
+    if "final_inventory" in df.columns:
+        df["inventory_change"] = df["final_inventory"] - df["initial_inventory"]
 
     return df
 
 
-def add_holiday_features(
-    df: pd.DataFrame, holidays: Optional[pd.DataFrame] = None
-) -> pd.DataFrame:
+def add_hierarchy_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Add product hierarchy features"""
     df = df.copy()
-    df["is_holiday"] = 0
-    df["pre_holiday"] = 0
-    df["post_holiday"] = 0
 
-    if holidays is not None:
-        holiday_dates = set(holidays["date"].dt.date)
-        df["is_holiday"] = df["date"].dt.date.isin(holiday_dates).astype(int)
-        df["pre_holiday"] = (
-            (df["date"] - pd.Timedelta(days=2)).dt.date.isin(holiday_dates)
-            | (df["date"] - pd.Timedelta(days=1)).dt.date.isin(holiday_dates)
-        ).astype(int)
-        df["post_holiday"] = (
-            (df["date"] + pd.Timedelta(days=1)).dt.date.isin(holiday_dates)
-            | (df["date"] + pd.Timedelta(days=2)).dt.date.isin(holiday_dates)
-        ).astype(int)
+    # One-hot encode hierarchy levels (will be handled by LightGBM categorical features)
+    # The actual encoding happens during training with categorical_feature parameter
 
     return df
 
 
 def segment_products(
     df: pd.DataFrame,
-    high_threshold: float = 0.5,
-    med_threshold: float = 0.1,
+    high_threshold: float = 50,  # Monthly units
+    med_threshold: float = 10,  # Monthly units
     high_volatility: float = 1.0,
 ) -> pd.DataFrame:
     stats = (
@@ -176,13 +151,9 @@ def segment_products(
 
 def prepare_features(
     df: pd.DataFrame,
-    lags: list[int] = [7, 14, 21, 28, 56],
-    rolling_windows: list[int] = [7, 14, 28],
-    ema_windows: list[int] = [7, 14, 28],
-    add_promo: bool = False,
-    promotions: Optional[pd.DataFrame] = None,
-    add_holidays: bool = False,
-    holidays: Optional[pd.DataFrame] = None,
+    lags: list[int] = [1, 2, 3, 6, 12],
+    rolling_windows: list[int] = [3, 6, 12],
+    ema_windows: list[int] = [3, 6, 12],
     segment: bool = False,
 ) -> pd.DataFrame:
     df = add_temporal_features(df)
@@ -190,13 +161,9 @@ def prepare_features(
     df = add_rolling_features(df, rolling_windows)
     df = add_growth_features(df, rolling_windows)
     df = add_ema_features(df, ema_windows)
-    df = add_days_since_last_sale(df)
-
-    if add_promo:
-        df = add_promotion_features(df, promotions)
-
-    if add_holidays:
-        df = add_holiday_features(df, holidays)
+    df = add_months_since_last_order(df)
+    df = add_inventory_features(df)
+    df = add_hierarchy_features(df)
 
     if segment:
         df = segment_products(df)
